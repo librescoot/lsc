@@ -56,6 +56,7 @@ type Server struct {
 	hosts       map[string]bool
 	shells      *shellRegistry
 	pairingRun  func(context.Context, string) (pairingStatus, error)
+	wgAddress   func(iface string) string
 
 	mu       sync.RWMutex
 	rdb      *redis.Client
@@ -89,6 +90,7 @@ func New(opts Options) (*Server, error) {
 		shells:      newShellRegistry(),
 		doneCh:      make(chan struct{}),
 		hub:         newHub(),
+		wgAddress:   wireGuardIPv4,
 	}
 	for _, h := range opts.AllowedHosts {
 		if h = strings.TrimSpace(h); h != "" {
@@ -149,9 +151,15 @@ func (s *Server) ListenAndServe(addr string) error {
 	return s.ListenAndServeOn(addr, "")
 }
 
-// ListenAndServeOn serves the management address and, if named, the WireGuard
-// interface's IPv4 address. Both listeners come and go independently.
+// ListenAndServeOn serves the management address and, if named and a token is
+// configured, the WireGuard interface's IPv4 address. Both listeners come and
+// go independently.
 func (s *Server) ListenAndServeOn(addr, wgInterface string) error {
+	if wgInterface != "" && s.token == "" {
+		// Every WireGuard peer could otherwise unlock the scooter.
+		log.Printf("Not listening on %s: the WireGuard listener requires -token", wgInterface)
+		wgInterface = ""
+	}
 	var wgPort string
 	if wgInterface != "" {
 		var err error
@@ -213,7 +221,7 @@ func (s *Server) ListenAndServeOn(addr, wgInterface string) error {
 // serveWireGuard follows an interface whose address may appear after boot or
 // change on reconfiguration without exposing the HTTP server on other links.
 func (s *Server) serveWireGuard(srv *http.Server, iface, port string) {
-	s.followAddress(srv, port, func() string { return wireGuardIPv4(iface) }, 5*time.Second)
+	s.followAddress(srv, port, func() string { return s.wgAddress(iface) }, 5*time.Second)
 }
 
 func (s *Server) followAddress(srv *http.Server, port string, address func() string, interval time.Duration) {

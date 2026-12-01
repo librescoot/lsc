@@ -89,11 +89,11 @@ lsd [-addr ADDRESS] [-wg-interface NAME] [-redis-addr ADDRESS] [-data DIRECTORY]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-addr` | `192.168.7.1:8090` | Primary HTTP listen address (MDB usb0). The default also listens on `wg0` if it has an IPv4 address. |
-| `-wg-interface` | `wg0` with default `-addr`; otherwise *(none)* | Additional WireGuard interface to listen on; its IPv4 address is followed as it appears or changes. |
+| `-addr` | `192.168.7.1:8090` | Primary HTTP listen address (MDB usb0). With `-token`, the default also listens on `wg0` if it has an IPv4 address. |
+| `-wg-interface` | `wg0` with default `-addr`; otherwise *(none)* | Additional WireGuard interface to listen on, only when `-token` is set; its IPv4 address is followed as it appears or changes. |
 | `-redis-addr` | `localhost:6379` | Redis/Valkey address. |
 | `-data` | `/data` | Directory exposed in the file browser. |
-| `-token` | *(empty)* | When set, every request must carry this bearer token (`Authorization` header, or `?token=` for the SSE stream and downloads). Also enables the shell. |
+| `-token` | *(empty)* | When set, every request must carry this bearer token (`Authorization` header, or `?token=` for the SSE stream and downloads). Also enables the shell and the WireGuard listener. |
 | `-allow-host` | *(empty)* | Comma-separated hostnames, such as an SSH alias in the laptop's hosts file, accepted in the `Host` header in addition to the listener addresses. |
 | `-sunshine-url` | `https://sunshine.rescoot.org` | Sunshine instance the Cloud page talks to. |
 | `-no-shell` | *(off)* | Disable the shell page and its API even when `-token` is set. |
@@ -101,8 +101,9 @@ lsd [-addr ADDRESS] [-wg-interface NAME] [-redis-addr ADDRESS] [-data DIRECTORY]
 ### Availability and the usb0 gate
 
 The primary listener retries every 5 seconds until its address is available.
-The optional WireGuard listener starts independently when its interface has
-an IPv4 address, and follows address changes. Neither listener binds to the
+The optional WireGuard listener exists only with `-token`; it then starts
+independently when its interface has an IPv4 address, and follows address
+changes. Neither listener binds to the
 mobile-network interface. The USB address follows the usb0 link, which
 vehicle-service owns (`system[usb0-gate]` records the decision;
 `scooter.usb0-policy` can pin it `always-on` for servicing). The dashboard
@@ -120,11 +121,12 @@ token, so the shell is off and the other pages work over usb0 without a
 login. To enable the shell, set a token with a systemd drop-in (see
 [Deployment](#deployment)).
 
-The default binds only usb0 and an assigned `wg0` IPv4 address, not the
-mobile-network interface. Without `-token`, every WireGuard peer that can
-reach the port can control the scooter, unlock included; set `-token` or
-firewall the port when peers are not fully trusted. lsd has no TLS; the USB
-link is point-to-point and WireGuard encrypts its own traffic.
+lsd never binds the mobile-network interface. Without `-token` it listens
+only on usb0. The WireGuard
+listener needs `-token`, because every peer on the tunnel could otherwise
+unlock the scooter; with a token it binds the assigned `wg0` IPv4 address.
+lsd has no TLS; the USB link is point-to-point and WireGuard encrypts its
+own traffic.
 
 Every request must name lsd in its `Host` header: the address of the
 listener it arrived on (`192.168.7.1:8090`, the current `wg0` address),
@@ -202,7 +204,7 @@ tests; they use Node's built-in test runner without browser dependencies.
 meta-librescoot's `lsc` recipe installs `/usr/bin/lsd` and
 [deploy/librescoot-lsd.service](deploy/librescoot-lsd.service) on the MDB and
 enables the unit. It runs without a token, so the shell is off. To turn it on
-for one scooter, add a drop-in such as
+for one scooter, and with it access over WireGuard, add a drop-in such as
 `/etc/systemd/system/librescoot-lsd.service.d/token.conf`:
 
 ```ini
@@ -212,9 +214,9 @@ ExecStart=/usr/bin/lsd -addr 192.168.7.1:8090 -token <long random string>
 ```
 
 then `systemctl daemon-reload && systemctl restart librescoot-lsd`. The
-drop-in is on the root filesystem, so an update removes it and the shell is
-off again. The browser asks for the token on first use and keeps it in local
-storage.
+drop-in is on the root filesystem, so an update removes it and the shell and
+the WireGuard listener are off again. The browser asks for the token on first
+use and keeps it in local storage.
 
 For development:
 

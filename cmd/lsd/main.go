@@ -25,7 +25,7 @@ var version = "dev"
 func main() {
 	var (
 		addr     = flag.String("addr", "192.168.7.1:8090", "HTTP listen address (default is the MDB usb0 address)")
-		wgIface  = flag.String("wg-interface", "", "Also listen on this WireGuard interface (default wg0 with the default -addr)")
+		wgIface  = flag.String("wg-interface", "", "Also listen on this WireGuard interface when -token is set (default wg0 with the default -addr)")
 		redisAdr = flag.String("redis-addr", "localhost:6379", "Redis server address (host:port)")
 		dataDir  = flag.String("data", "/data", "Data directory to expose in the file browser")
 		token    = flag.String("token", "", "Require a bearer token for all requests and enable the shell (empty disables auth and the shell)")

@@ -8,6 +8,69 @@ import (
 	"time"
 )
 
+// TestWireGuardListenerRequiresToken serves the primary listener on 127.0.0.2
+// and pretends the WireGuard interface has 127.0.0.1, on the same port.
+func TestWireGuardListenerRequiresToken(t *testing.T) {
+	for _, token := range []string{"", "secret"} {
+		t.Run("token="+token, func(t *testing.T) {
+			s, err := New(Options{Token: token})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.wgAddress = func(string) string { return "127.0.0.1" }
+			t.Cleanup(s.Shutdown)
+
+			reserved, err := net.Listen("tcp", "127.0.0.2:0")
+			if err != nil {
+				t.Skipf("127.0.0.2 not bindable: %v", err)
+			}
+			primary := reserved.Addr().String()
+			_, port, _ := net.SplitHostPort(primary)
+			_ = reserved.Close()
+			wg := net.JoinHostPort("127.0.0.1", port)
+
+			go func() { _ = s.ListenAndServeOn(primary, "wg0") }()
+			waitForListener(t, primary, true)
+
+			if token == "" {
+				if code := getInfo(t, primary, ""); code != http.StatusOK {
+					t.Fatalf("primary without token: status %d, want 200", code)
+				}
+				time.Sleep(100 * time.Millisecond)
+				if conn, err := net.Dial("tcp", wg); err == nil {
+					_ = conn.Close()
+					t.Fatal("WireGuard listener started without a token")
+				}
+				return
+			}
+			waitForListener(t, wg, true)
+			if code := getInfo(t, wg, ""); code != http.StatusUnauthorized {
+				t.Fatalf("WireGuard without bearer: status %d, want 401", code)
+			}
+			if code := getInfo(t, wg, token); code != http.StatusOK {
+				t.Fatalf("WireGuard with bearer: status %d, want 200", code)
+			}
+		})
+	}
+}
+
+func getInfo(t *testing.T, addr, token string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/api/info", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
 func TestFirstGlobalIPv4(t *testing.T) {
 	addresses := []net.Addr{
 		&net.IPNet{IP: net.ParseIP("::1"), Mask: net.CIDRMask(128, 128)},
