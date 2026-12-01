@@ -28,9 +28,9 @@ func main() {
 		wgIface  = flag.String("wg-interface", "", "Also listen on this WireGuard interface (default wg0 with the default -addr)")
 		redisAdr = flag.String("redis-addr", "localhost:6379", "Redis server address (host:port)")
 		dataDir  = flag.String("data", "/data", "Data directory to expose in the file browser")
-		token    = flag.String("token", "", "Require a bearer token for all requests (empty disables auth)")
+		token    = flag.String("token", "", "Require a bearer token for all requests and enable the shell (empty disables auth and the shell)")
 		sunshine = flag.String("sunshine-url", "", "Sunshine instance for the Cloud page (default https://sunshine.rescoot.org)")
-		noShell  = flag.Bool("no-shell", false, "Disable the shell page and its API")
+		noShell  = flag.Bool("no-shell", false, "Disable the shell page and its API even when -token is set")
 		hosts    = flag.String("allow-host", "", "Comma-separated extra hostnames accepted in the Host header")
 		showVer  = flag.Bool("version", false, "Print version and exit")
 	)
@@ -61,6 +61,9 @@ func main() {
 		log.Fatalf("Failed to initialize: %v", err)
 	}
 	log.Printf("lsd %s starting", version)
+	if !*noShell && *token == "" {
+		log.Printf("Shell disabled: it requires -token")
+	}
 
 	// Connect to Redis in the background: the HTTP server comes up even if
 	// Redis is not ready yet, and API handlers report the connection state.

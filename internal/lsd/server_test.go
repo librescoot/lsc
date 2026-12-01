@@ -115,3 +115,36 @@ func TestRebindingUnlockRejected(t *testing.T) {
 		t.Errorf("rebinding unlock: status %d, want %d", w.Code, http.StatusMisdirectedRequest)
 	}
 }
+
+func TestShellRequiresToken(t *testing.T) {
+	post := func(s *Server, auth string) int {
+		r := usbRequest(http.MethodPost, "192.168.7.1:8090", "/api/shell", `{"cmd":"true","cwd":"/tmp","id":"t"}`)
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("X-Lsd-Shell", "1")
+		if auth != "" {
+			r.Header.Set("Authorization", "Bearer "+auth)
+		}
+		w := httptest.NewRecorder()
+		s.routes().ServeHTTP(w, r)
+		return w.Code
+	}
+
+	open, err := New(Options{Shell: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := post(open, ""); code != http.StatusForbidden {
+		t.Errorf("shell without a token configured: status %d, want %d", code, http.StatusForbidden)
+	}
+
+	locked, err := New(Options{Shell: true, Token: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := post(locked, ""); code != http.StatusUnauthorized {
+		t.Errorf("shell without credentials: status %d, want %d", code, http.StatusUnauthorized)
+	}
+	if code := post(locked, "secret"); code != http.StatusOK {
+		t.Errorf("shell with the token: status %d, want %d", code, http.StatusOK)
+	}
+}

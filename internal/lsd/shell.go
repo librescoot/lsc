@@ -74,7 +74,7 @@ exit $__lsd_rc
 // and unreachable from a page the user merely happens to have open.
 func (s *Server) shellAllowed(w http.ResponseWriter, r *http.Request) bool {
 	if !s.shell {
-		writeErr(w, http.StatusForbidden, "shell is disabled")
+		writeErr(w, http.StatusForbidden, "shell is disabled (it requires -token)")
 		return false
 	}
 	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {

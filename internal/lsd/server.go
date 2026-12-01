@@ -38,9 +38,8 @@ type Options struct {
 	DataDir     string
 	Token       string
 	SunshineURL string
-	// Shell enables the command console. It is on by default; lsd already
-	// controls the whole scooter, but the console is the one page that reads
-	// and writes anything on the board, so it can be turned off.
+	// Shell enables the command console. It only takes effect together with
+	// Token: an unauthenticated root shell is never served.
 	Shell bool
 	// AllowedHosts are extra Host header names (without port) accepted besides
 	// the listener addresses and loopback.
@@ -85,7 +84,7 @@ func New(opts Options) (*Server, error) {
 		dataDir:     opts.DataDir,
 		token:       opts.Token,
 		sunshineURL: strings.TrimRight(opts.SunshineURL, "/"),
-		shell:       opts.Shell,
+		shell:       opts.Shell && opts.Token != "",
 		hosts:       map[string]bool{},
 		shells:      newShellRegistry(),
 		doneCh:      make(chan struct{}),
