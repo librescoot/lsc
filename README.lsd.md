@@ -67,7 +67,8 @@ contracts.
   a terminal: there is no pty, so nothing interactive works (no editors, no
   prompts, no password entry) and colour escapes are stripped rather than
   rendered. Output is capped at 4 MB and a command at 10 minutes. Every
-  command is logged to the journal.
+  command is logged to the journal. The shell exists only when lsd runs with
+  `-token`.
 
 The switch in the top bar turns on **advanced mode** and is remembered per
 browser. It shows the shell, destructive actions, settings not marked as
@@ -83,7 +84,7 @@ live in `internal/lsd/static/de.js`, keyed by the English text.
 ## Running it
 
 ```sh
-lsd [-addr ADDRESS] [-wg-interface NAME] [-redis-addr ADDRESS] [-data DIRECTORY] [-token TOKEN] [-sunshine-url URL]
+lsd [-addr ADDRESS] [-wg-interface NAME] [-redis-addr ADDRESS] [-data DIRECTORY] [-token TOKEN] [-allow-host NAMES] [-sunshine-url URL] [-no-shell]
 ```
 
 | Flag | Default | Meaning |
@@ -92,9 +93,10 @@ lsd [-addr ADDRESS] [-wg-interface NAME] [-redis-addr ADDRESS] [-data DIRECTORY]
 | `-wg-interface` | `wg0` with default `-addr`; otherwise *(none)* | Additional WireGuard interface to listen on; its IPv4 address is followed as it appears or changes. |
 | `-redis-addr` | `localhost:6379` | Redis/Valkey address. |
 | `-data` | `/data` | Directory exposed in the file browser. |
-| `-token` | *(empty)* | When set, every request must carry this bearer token (`Authorization` header, or `?token=` for the SSE stream and downloads). |
+| `-token` | *(empty)* | When set, every request must carry this bearer token (`Authorization` header, or `?token=` for the SSE stream and downloads). Also enables the shell. |
+| `-allow-host` | *(empty)* | Comma-separated hostnames, such as an SSH alias in the laptop's hosts file, accepted in the `Host` header in addition to the listener addresses. |
 | `-sunshine-url` | `https://sunshine.rescoot.org` | Sunshine instance the Cloud page talks to. |
-| `-no-shell` | *(off)* | Disable the shell page and its API. |
+| `-no-shell` | *(off)* | Disable the shell page and its API even when `-token` is set. |
 
 ### Availability and the usb0 gate
 
@@ -111,21 +113,33 @@ discusses USB reachability without usb0.
 
 The daemon has full control over the scooter: it queues power and vehicle
 commands, writes settings, manipulates `/data`, restarts services and, on the
-Shell page, runs arbitrary commands as root. That last one is a root shell in
-a browser tab, so treat reaching lsd as equal to having the board's shell;
-`-no-shell` removes the page and the API when that is too much. The default
-binds only usb0 and an assigned `wg0` IPv4 address, not the mobile-network
-interface. Every WireGuard peer that can reach the port can control the
-scooter and run the shell unless `-token` or `-no-shell` is configured; use
-those flags or firewall the port when peers are not fully trusted. lsd has no
-TLS; the USB link is point-to-point and WireGuard encrypts its own traffic.
+Shell page, runs arbitrary commands as root. The shell is therefore only
+served when `-token` is set, which puts every request on every listener
+behind the token; `-no-shell` removes it even then. The shipped unit sets no
+token, so the shell is off and the other pages work over usb0 without a
+login. To enable the shell, set a token with a systemd drop-in (see
+[Deployment](#deployment)).
+
+The default binds only usb0 and an assigned `wg0` IPv4 address, not the
+mobile-network interface. Without `-token`, every WireGuard peer that can
+reach the port can control the scooter, unlock included; set `-token` or
+firewall the port when peers are not fully trusted. lsd has no TLS; the USB
+link is point-to-point and WireGuard encrypts its own traffic.
+
+Every request must name lsd in its `Host` header: the address of the
+listener it arrived on (`192.168.7.1:8090`, the current `wg0` address),
+`localhost` or a loopback address at any port (SSH tunnels), or a name given
+with `-allow-host`. Anything else gets `421 Misdirected Request`. This stops
+DNS rebinding, where a web page points its own hostname at the scooter's
+address and then talks to lsd as if it were same-origin: its requests still
+carry the attacker's hostname.
 
 State-changing requests are rejected when the browser marks them as
 cross-origin (`Origin` or `Sec-Fetch-Site`), so a page open in another tab
 cannot drive the scooter through the laptop's usb0 connection. The two shell
 endpoints go further, because that check passes requests that carry no
 `Origin` at all: they also require `Content-Type: application/json` and an
-`X-Lsd-Shell: 1` header. A cross-site page can send neither without a
+`X-Lsd-Shell: 1` header, on top of the token. A cross-site page can send neither without a
 preflight, which lsd never answers, so the only ways in are this page and a
 deliberate `curl`. Commands are
 validated against a fixed table, file paths are contained under `-data`,
@@ -136,7 +150,7 @@ and service actions only reach systemd for Librescoot unit names.
 | Request | Behaviour |
 |---|---|
 | `GET /` | Embedded single-page UI. |
-| `GET /api/info` | Daemon version, data directory, Sunshine URL, whether a token is required. |
+| `GET /api/info` | Daemon version, data directory, Sunshine URL, whether a token is required and whether the shell is enabled. |
 | `GET /api/status` | Snapshot: the raw status hashes plus active fault sets. |
 | `GET /api/stream` | SSE. First event `status` is a snapshot; later messages are `{h, f, v}` field patches or `{h, f: "fault", set}` fault-set updates. |
 | `GET /api/faults`, `GET /api/events` | Active fault sets; recent `events:faults` entries. |
@@ -157,8 +171,8 @@ and service actions only reach systemd for Librescoot unit names.
 | `PUT/DELETE /api/navigation/locations` | Create or update `{id?, label, latitude, longitude}`; delete by `?id=`. Stored as `dashboard.saved-locations.<id>.*` in settings. |
 | `GET /api/keycards` | Authorized and master card UIDs from keycard-service's files, plus the last card seen. |
 | `POST /api/keycards/command` | `{command, uid?}`: add, remove, set-master, learn:start/stop, learn:master:start/stop, reset via `scooter:keycard`; waits for `command-result`. |
-| `POST /api/shell` | `{cmd, cwd, id}`: run one command, streaming newline-delimited JSON frames (`{"o"}` stdout, `{"e"}` stderr, `{"x", "cwd"}` last). Needs `Content-Type: application/json` and `X-Lsd-Shell: 1`. |
-| `POST /api/shell/signal` | `{id, signal}`: send `int`, `term` or `kill` to a running command's process group. Same two headers. |
+| `POST /api/shell` | `{cmd, cwd, id}`: run one command, streaming newline-delimited JSON frames (`{"o"}` stdout, `{"e"}` stderr, `{"x", "cwd"}` last). Needs `-token`, `Content-Type: application/json` and `X-Lsd-Shell: 1`. |
+| `POST /api/shell/signal` | `{id, signal}`: send `int`, `term` or `kill` to a running command's process group. Same requirements. |
 | `GET /api/cloud` | Identity, connectivity service states, Sunshine URL. |
 | `POST /api/cloud/bootstrap` | `{token}`: bootstrap token or online installer URL; register the scooter in Sunshine and install the returned radio-gaga config. |
 | `POST /api/cloud/config` | `{service, yaml, config-path?}`: write a pasted config and restart the service. |
@@ -185,17 +199,31 @@ tests; they use Node's built-in test runner without browser dependencies.
 
 ## Deployment
 
-Packaging is not done yet. [deploy/librescoot-lsd.service](deploy/librescoot-lsd.service)
-is the intended unit; a meta-librescoot recipe that installs the binary and
-the unit is still to be written. For development:
+meta-librescoot's `lsc` recipe installs `/usr/bin/lsd` and
+[deploy/librescoot-lsd.service](deploy/librescoot-lsd.service) on the MDB and
+enables the unit. It runs without a token, so the shell is off. To turn it on
+for one scooter, add a drop-in such as
+`/etc/systemd/system/librescoot-lsd.service.d/token.conf`:
 
-```sh
-make deploy-lsd   # build ARM, copy to deep-blue:/data/lsd/, run on :8090
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/lsd -addr 192.168.7.1:8090 -token <long random string>
 ```
 
-That runs the binary from `/data` without a unit, bound to all interfaces so
-it is reachable over WireGuard as well as usb0. It survives until reboot or
-until it is stopped by hand.
+then `systemctl daemon-reload && systemctl restart librescoot-lsd`. The
+drop-in is on the root filesystem, so an update removes it and the shell is
+off again. The browser asks for the token on first use and keeps it in local
+storage.
+
+For development:
+
+```sh
+make deploy-lsd   # build ARM, replace /usr/bin/lsd on deep-blue, restart the unit
+```
+
+The previous binary is kept in `/data/lsd/lsd-prev` and restored if the unit
+fails to restart.
 
 For UI work without redeploying, `make run-lsd-remote` runs lsd on the
 development machine against deep-blue's Valkey over WireGuard. Everything
