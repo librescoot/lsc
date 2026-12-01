@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,9 @@ type Options struct {
 	// controls the whole scooter, but the console is the one page that reads
 	// and writes anything on the board, so it can be turned off.
 	Shell bool
+	// AllowedHosts are extra Host header names (without port) accepted besides
+	// the listener addresses and loopback.
+	AllowedHosts []string
 }
 
 // Server holds the daemon state.
@@ -50,6 +54,7 @@ type Server struct {
 	token       string
 	sunshineURL string
 	shell       bool
+	hosts       map[string]bool
 	shells      *shellRegistry
 	pairingRun  func(context.Context, string) (pairingStatus, error)
 
@@ -81,9 +86,15 @@ func New(opts Options) (*Server, error) {
 		token:       opts.Token,
 		sunshineURL: strings.TrimRight(opts.SunshineURL, "/"),
 		shell:       opts.Shell,
+		hosts:       map[string]bool{},
 		shells:      newShellRegistry(),
 		doneCh:      make(chan struct{}),
 		hub:         newHub(),
+	}
+	for _, h := range opts.AllowedHosts {
+		if h = strings.TrimSpace(h); h != "" {
+			s.hosts[strings.ToLower(strings.Trim(h, "[]"))] = true
+		}
 	}
 	return s, nil
 }
@@ -368,7 +379,7 @@ func (s *Server) routes() http.Handler {
 	api("/api/cloud/bootstrap", s.handleCloudBootstrap)
 	api("/api/cloud/config", s.handleCloudConfig)
 
-	return s.logRequests(mux)
+	return s.checkHost(s.logRequests(mux))
 }
 
 // cacheable adds validators to the embedded assets. Files in an embed.FS
@@ -458,6 +469,43 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 	})
 }
 
+// checkHost rejects requests whose Host header does not name this daemon. A
+// DNS-rebinding page resolves its own hostname to 192.168.7.1 or the wg0
+// address and then talks to lsd as same-origin; its Host header still carries
+// the attacker's name, which is what this catches.
+func (s *Server) checkHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostAllowed(r) {
+			log.Printf("%s %s %s rejected: unknown Host %q", r.RemoteAddr, r.Method, r.URL.Path, r.Host)
+			writeErr(w, http.StatusMisdirectedRequest, "unknown host")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hostAllowed accepts the address of the listener the request arrived on,
+// loopback names at any port (SSH tunnels), and the configured names.
+func (s *Server) hostAllowed(r *http.Request) bool {
+	host, port, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host, port = r.Host, "80"
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if s.hosts[host] || host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	local, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	return ok && ip.Equal(local.IP) && port == strconv.Itoa(local.Port)
+}
+
 // auth enforces the optional bearer token.
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -496,6 +544,7 @@ func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // sameOrigin reports whether the request's Origin (if any) names this host.
+// checkHost has already validated r.Host, so a matching Origin is allowed too.
 func sameOrigin(r *http.Request) bool {
 	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 		return false

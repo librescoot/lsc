@@ -31,7 +31,7 @@ func TestCloudPairingUsesAuthAndOriginGuard(t *testing.T) {
 		{"POST", "management-token", "", `{"action":"start"}`, 200},
 		{"POST", "management-token", "", `{"action":"stop"}`, 200},
 	} {
-		r := httptest.NewRequest(tt.method, "http://192.168.7.1:8090/api/cloud/pairing", strings.NewReader(tt.body))
+		r := usbRequest(tt.method, "192.168.7.1:8090", "/api/cloud/pairing", tt.body)
 		if tt.token != "" {
 			r.Header.Set("Authorization", "Bearer "+tt.token)
 		}
@@ -57,7 +57,7 @@ func TestCloudPairingPublishesOnlySanitizedView(t *testing.T) {
 	s.pairingRun = func(context.Context, string) (pairingStatus, error) {
 		return pairingStatus{State: "waiting_for_web_setup", Running: true, Code: "01234-56789", URL: "https://attacker.invalid/private-token", ExpiresAt: time.Now().Add(time.Minute).Unix(), Error: "private-provider-token"}, nil
 	}
-	r := httptest.NewRequest("GET", "/api/cloud/pairing", nil)
+	r := usbRequest("GET", "192.168.7.1:8090", "/api/cloud/pairing", "")
 	w := httptest.NewRecorder()
 	s.routes().ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "https://connect.librescoot.org/pair") || strings.Contains(w.Body.String(), "private-") || strings.Contains(w.Body.String(), "attacker") {

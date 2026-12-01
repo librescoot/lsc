@@ -1,6 +1,8 @@
 package lsd
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -54,5 +56,62 @@ func TestGuardBlocksCrossOriginWrites(t *testing.T) {
 	h(w, r)
 	if !called {
 		t.Error("cross-origin GET must pass (no CORS headers are sent, the browser blocks the read)")
+	}
+}
+
+// usbRequest builds a request as it arrives on the usb0 listener.
+func usbRequest(method, host, path, body string) *http.Request {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Host = host
+	local := &net.TCPAddr{IP: net.ParseIP("192.168.7.1"), Port: 8090}
+	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, local))
+}
+
+func TestHostAllowlist(t *testing.T) {
+	s, err := New(Options{AllowedHosts: []string{"deep-blue"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.routes()
+	tests := []struct {
+		host string
+		want int
+	}{
+		{"192.168.7.1:8090", http.StatusOK},
+		{"localhost:8090", http.StatusOK},
+		{"127.0.0.1:9000", http.StatusOK},
+		{"[::1]:8090", http.StatusOK},
+		{"deep-blue:8090", http.StatusOK},
+		{"DEEP-BLUE:8090", http.StatusOK},
+		{"rebind.evil.example:8090", http.StatusMisdirectedRequest},
+		{"192.168.7.1.nip.io:8090", http.StatusMisdirectedRequest},
+		{"192.168.7.1:8091", http.StatusMisdirectedRequest},
+		{"10.7.0.4:8090", http.StatusMisdirectedRequest},
+		{"", http.StatusMisdirectedRequest},
+	}
+	for _, tt := range tests {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, usbRequest(http.MethodGet, tt.host, "/api/info", ""))
+		if w.Code != tt.want {
+			t.Errorf("Host %q: status %d, want %d", tt.host, w.Code, tt.want)
+		}
+	}
+}
+
+// A rebinding page is same-origin with itself, so Origin matches Host; the
+// Host check has to stop it before the command reaches Redis.
+func TestRebindingUnlockRejected(t *testing.T) {
+	s, err := New(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := usbRequest(http.MethodPost, "rebind.evil.example:8090", "/api/control", `{"action":"unlock"}`)
+	r.Header.Set("Origin", "http://rebind.evil.example:8090")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, r)
+	if w.Code != http.StatusMisdirectedRequest {
+		t.Errorf("rebinding unlock: status %d, want %d", w.Code, http.StatusMisdirectedRequest)
 	}
 }

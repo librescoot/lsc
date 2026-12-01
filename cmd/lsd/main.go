@@ -12,6 +12,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -30,6 +31,7 @@ func main() {
 		token    = flag.String("token", "", "Require a bearer token for all requests (empty disables auth)")
 		sunshine = flag.String("sunshine-url", "", "Sunshine instance for the Cloud page (default https://sunshine.rescoot.org)")
 		noShell  = flag.Bool("no-shell", false, "Disable the shell page and its API")
+		hosts    = flag.String("allow-host", "", "Comma-separated extra hostnames accepted in the Host header")
 		showVer  = flag.Bool("version", false, "Print version and exit")
 	)
 	flag.Parse()
@@ -48,11 +50,12 @@ func main() {
 	}
 
 	srv, err := lsd.New(lsd.Options{
-		Version:     version,
-		DataDir:     *dataDir,
-		Token:       *token,
-		SunshineURL: *sunshine,
-		Shell:       !*noShell,
+		Version:      version,
+		DataDir:      *dataDir,
+		Token:        *token,
+		SunshineURL:  *sunshine,
+		Shell:        !*noShell,
+		AllowedHosts: strings.Split(*hosts, ","),
 	})
 	if err != nil {
 		log.Fatalf("Failed to initialize: %v", err)
