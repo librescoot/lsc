@@ -27,7 +27,7 @@ func startDestinationServer(t *testing.T, addr string,
 	handler func(env envelope) []byte) chan envelope {
 	t.Helper()
 	serverSide := redis.NewClient(addr)
-	t.Cleanup(func() { serverSide.Close() })
+	t.Cleanup(func() { _ = serverSide.Close() })
 	rdb := serverSide.GetClient()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

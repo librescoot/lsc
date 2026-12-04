@@ -81,7 +81,7 @@ func TestPairingBrowserFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	httpServer := &http.Server{Handler: s.routes()}
-	go httpServer.Serve(listener)
+	go func() { _ = httpServer.Serve(listener) }()
 	defer httpServer.Close()
 	defer client.Close()
 	fmt.Printf("PAIRING_FIXTURE_URL=http://%s/#cloud\n", listener.Addr())

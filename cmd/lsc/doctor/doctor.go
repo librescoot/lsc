@@ -98,10 +98,10 @@ func run(cmd *cobra.Command) error {
 			"unknown":        unknown,
 		}, "", "  ")
 		if err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), format.Error("Error marshaling JSON: %v\n"), err)
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), format.Error("Error marshaling JSON: %v\n"), err)
 			return cli.ErrSilent
 		}
-		fmt.Fprintln(cmd.OutOrStdout(), string(payload))
+		_, _ = fmt.Fprintln(cmd.OutOrStdout(), string(payload))
 		if attention > 0 {
 			return cli.ErrSilent
 		}
@@ -127,10 +127,10 @@ func run(cmd *cobra.Command) error {
 		case VerdictWarning:
 			warnings++
 		}
-		fmt.Fprintf(out, "%-*s  %-18s %s\n", width, result.Name,
+		_, _ = fmt.Fprintf(out, "%-*s  %-18s %s\n", width, result.Name,
 			verdictText(result.Verdict), result.Detail)
 		if result.Hint != "" && result.Verdict >= VerdictWarning && result.Verdict != VerdictUnknown {
-			fmt.Fprintf(out, "%-*s  %-18s %s\n", width, "", "", format.Dim(result.Hint))
+			_, _ = fmt.Fprintf(out, "%-*s  %-18s %s\n", width, "", "", format.Dim(result.Hint))
 		}
 	}
 
@@ -139,7 +139,7 @@ func run(cmd *cobra.Command) error {
 	if warnings > 0 {
 		summary += fmt.Sprintf(", %d warning(s)", warnings)
 	}
-	fmt.Fprintf(out, "%s\n", summary)
+	_, _ = fmt.Fprintf(out, "%s\n", summary)
 
 	if attention > 0 {
 		return cli.ErrSilent

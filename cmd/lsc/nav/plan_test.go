@@ -16,7 +16,7 @@ func TestRapidPlanAddUsesAtomicAppend(t *testing.T) {
 	mr := miniredis.RunT(t)
 	previous := RedisClient
 	RedisClient = redis.NewClient(mr.Addr())
-	t.Cleanup(func() { RedisClient.Close(); RedisClient = previous })
+	t.Cleanup(func() { _ = RedisClient.Close(); RedisClient = previous })
 	port, _ := strconv.Atoi(mr.Port())
 	serverClient, err := ipc.New(ipc.WithAddress("127.0.0.1"), ipc.WithPort(port))
 	if err != nil {
@@ -97,7 +97,7 @@ func TestPlanAddFailsWhenOwnerUnavailable(t *testing.T) {
 	RedisClient = redis.NewClient(mr.Addr())
 	jsonOutput := false
 	JSONOutput = &jsonOutput
-	t.Cleanup(func() { RedisClient.Close(); RedisClient = previousClient; JSONOutput = previousJSON })
+	t.Cleanup(func() { _ = RedisClient.Close(); RedisClient = previousClient; JSONOutput = previousJSON })
 	// The idle Redis server has no route-plan RPC handler.
 	err := navPlanAddCmd.RunE(navPlanAddCmd, []string{"52.5,13.4"})
 	if err == nil {

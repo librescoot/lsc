@@ -41,7 +41,7 @@ func newPairingBridgeFixture(t *testing.T, run func(context.Context, string) (pa
 		case <-time.After(3 * time.Second):
 			t.Error("bridge failed to shut down")
 		}
-		client.Close()
+		_ = client.Close()
 	})
 	return f
 }
