@@ -237,10 +237,10 @@ func failedUnits() ([]string, error) {
 type unavailableState struct{}
 
 func (unavailableState) HGetAll(string) (map[string]string, error) {
-	return nil, fmt.Errorf("Redis unavailable")
+	return nil, fmt.Errorf("redis unavailable")
 }
 func (unavailableState) SMembers(string) ([]string, error) {
-	return nil, fmt.Errorf("Redis unavailable")
+	return nil, fmt.Errorf("redis unavailable")
 }
 
 // freeBytes reports the space left on the filesystem holding path.

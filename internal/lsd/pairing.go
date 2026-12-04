@@ -46,11 +46,11 @@ func (s *Server) runPairing(ctx context.Context, action string) (pairingStatus, 
 	command := exec.CommandContext(ctx, "/usr/bin/connect", "-state-dir", filepath.Join(s.dataDir, "connect-service"), "-json", action)
 	data, err := command.Output()
 	if err != nil || len(data) > 4096 {
-		return pairingStatus{}, errors.New("Connect CLI unavailable or pairing state could not be read")
+		return pairingStatus{}, errors.New("connect CLI unavailable or pairing state could not be read")
 	}
 	var status pairingStatus
 	if json.Unmarshal(data, &status) != nil {
-		return pairingStatus{}, errors.New("Connect CLI returned an invalid response")
+		return pairingStatus{}, errors.New("connect CLI returned an invalid response")
 	}
 	return sanitizePairing(status)
 }
